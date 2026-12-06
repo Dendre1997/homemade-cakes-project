@@ -17,6 +17,7 @@ import { CustomOrderContactForm } from "./CustomOrderContactForm";
 import { CustomOrderLogisticsForm } from "./CustomOrderLogisticsForm";
 import { QuickMessageCard } from "./QuickMessageCard";
 import { QuotePropositionCard } from "./QuotePropositionCard";
+import { ConvertReceiptPromptDialog } from "./ConvertReceiptPromptDialog";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import type { QuoteSuggestion } from "@/lib/ai/schemas/quoteSuggestion";
 import {
@@ -40,6 +41,7 @@ export default function CustomOrderDetail({ initialOrder, shapes = [] }: CustomO
   const [isUploading, setIsUploading] = useState(false);
   const [isConverting, setIsConverting] = useState(false);
   const [isConvertModalOpen, setIsConvertModalOpen] = useState(false);
+  const [receiptPromptOrderId, setReceiptPromptOrderId] = useState<string | null>(null);
   // Holds the converted Order's id + secure token so we can build the Payment Hub link.
   const [convertedInfo, setConvertedInfo] = useState<{
     orderId: string;
@@ -158,6 +160,7 @@ export default function CustomOrderDetail({ initialOrder, shapes = [] }: CustomO
         convertedOrderId: data.newOrderId,
       }));
       showAlert("Order converted successfully!", "success");
+      if (data.newOrderId) setReceiptPromptOrderId(String(data.newOrderId));
     } catch (err: any) {
       console.error(err);
       showAlert("Conversion failed: " + err.message, "error");
@@ -465,6 +468,15 @@ export default function CustomOrderDetail({ initialOrder, shapes = [] }: CustomO
           instructions.
         </p>
       </ConfirmationModal>
+
+      <ConvertReceiptPromptDialog
+        orderId={receiptPromptOrderId}
+        onClose={() => setReceiptPromptOrderId(null)}
+        onDownload={(orderId) => {
+          setReceiptPromptOrderId(null);
+          router.push(`/bakery-manufacturing-orders/orders/${orderId}?receipt=1`);
+        }}
+      />
     </>
   );
 }

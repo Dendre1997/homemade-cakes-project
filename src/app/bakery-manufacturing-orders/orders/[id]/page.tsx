@@ -1,6 +1,6 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
-import { useParams } from "next/navigation";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Order, Diameter, OrderStatus, ScheduleSettings, IShape } from "@/types"; // Import OrderStatus
 import LoadingSpinner from "@/components/ui/Spinner";
 import OrderDetailAssignedDates from "@/components/admin/orders/OrderDetailAssignedDates";
@@ -39,6 +39,10 @@ interface AvailabilityData {
 const OrderDetailsPage = () => {
   const params = useParams();
   const id = params.id as string;
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const receiptAutoOpenedRef = useRef(false);
   const { showAlert } = useAlert();
   const showConfirmation = useConfirmation();
 
@@ -187,6 +191,21 @@ const OrderDetailsPage = () => {
   useEffect(() => {
     fetchOrderAndDiameters();
   }, [fetchOrderAndDiameters]);
+
+  // `?receipt=1` (sent after converting a custom request) opens the receipt once, then is dropped so a refresh does not reopen it.
+  useEffect(() => {
+    if (receiptAutoOpenedRef.current) return;
+    if (searchParams.get("receipt") !== "1") return;
+    if (isLoading || !order) return;
+
+    receiptAutoOpenedRef.current = true;
+    setIsReceiptModalOpen(true);
+
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("receipt");
+    const query = nextParams.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [searchParams, isLoading, order, pathname, router]);
 
   // --- Handlers ---
   const handleStatusUpdate = async () => {
