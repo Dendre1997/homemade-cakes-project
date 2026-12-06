@@ -21,7 +21,7 @@ interface Props {
   shapes?: IShape[];
 }
 
-/** Entry client for custom order detail (includes QuickMessageCard in sidebar via CustomOrderDetail). */
+/** Entry client for custom order detail (QuickMessageCard sits under the price form via CustomOrderDetail). */
 export default function CustomOrderDetailClient({ initialOrder, shapes = [] }: Props) {
   return <CustomOrderDetail initialOrder={initialOrder} shapes={shapes} />;
 }

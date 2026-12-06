@@ -363,6 +363,7 @@ export default function CustomOrderDetail({ initialOrder, shapes = [] }: CustomO
               isUploading={isUploading}
               agreedPriceTotal={agreedPriceTotal}
             />
+            <QuickMessageCard order={order} convertedInfo={convertedInfo} />
           </>
         }
         aside={
@@ -371,7 +372,6 @@ export default function CustomOrderDetail({ initialOrder, shapes = [] }: CustomO
               contact={order.contact}
               onChange={handleFieldChange}
             />
-            <QuickMessageCard order={order} convertedInfo={convertedInfo} />
             <DashboardGlassCard>
               <h2 className="mb-4 flex items-center gap-2 font-heading text-lg font-semibold text-primary">
                 <Wallet className="h-4 w-4 text-primary/70" aria-hidden />
