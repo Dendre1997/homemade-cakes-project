@@ -7,6 +7,8 @@ import { normalizeCartItemAddons } from "@/lib/addons/selectedAddon";
 import { calculateCustomOrderTotal } from "@/lib/pricing/customOrderPricing";
 import { applyCustomOrderCatalogSets } from "@/lib/sets/customOrderSets";
 import { nonSetLineMissingDesign } from "@/lib/sets/customOrderDesign";
+import { resolveLineDesignPricesFromGallery } from "@/lib/gallery/lineDesignPrices";
+import { findCategoryForCustomOrderItem } from "@/lib/customOrderCategory";
 
 export async function GET(req: Request) {
   try {
@@ -77,15 +79,36 @@ export async function POST(req: Request) {
     if (!withSets.ok) {
       return NextResponse.json({ error: withSets.error }, { status: 400 });
     }
-    const items = withSets.items.map((item) => {
-      if (!item.priceBreakdown) return item;
+    const namedCategories = catalogCategories.map((category) => ({
+      _id: String(category._id),
+      name: String(category.name ?? ""),
+      categoryType: category.categoryType as "single" | "set" | "combo" | undefined,
+    }));
+    const designPrices = await resolveLineDesignPricesFromGallery(
+      db,
+      withSets.items.map((item) => {
+        const category = findCategoryForCustomOrderItem(item, namedCategories);
+        const sized = category ? !category.categoryType || category.categoryType === "single" : false;
+        return {
+          referenceImages: item.referenceImages,
+          categoryId: category ? category._id : null,
+          diameterId: sized ? item.details?.diameterId : null,
+        };
+      })
+    );
+    const items = withSets.items.map((item, index) => {
+      const designPrice = designPrices[index];
+      const { designQuote: _clientDesignQuote, ...rest } = item;
+      const line = designPrice > 0 ? { ...rest, designQuote: designPrice } : rest;
+      if (!item.priceBreakdown) return line;
       const priceBreakdown = calculateCustomOrderTotal({
         cakeSizePrice: item.priceBreakdown.baseCakePrice,
         flavorPrice: item.priceBreakdown.flavorUpcharge,
+        designPrice,
         addons: item.addons ?? [],
       });
       return {
-        ...item,
+        ...line,
         priceBreakdown,
         approximatePrice: priceBreakdown.grandTotal,
       };

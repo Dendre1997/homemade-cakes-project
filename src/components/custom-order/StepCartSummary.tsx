@@ -47,6 +47,7 @@ export default function StepCartSummary({
           const canRemove = items.length > 1;
           const firstImage = customOrderLineImages(item)[0];
           const estimate = Number(item?.approximatePrice) || 0;
+          const designFee = Number(item?.priceBreakdown?.designFee) || 0;
 
           return (
             <div
@@ -95,6 +96,12 @@ export default function StepCartSummary({
                     variant="compact"
                   />
                 </div>
+
+                {designFee > 0 && (
+                  <p className="text-sm text-primary/60 mt-0.5 tabular-nums">
+                    Design: +${designFee.toFixed(2)}
+                  </p>
+                )}
 
                 {/* Row actions */}
                 <div className="flex gap-3 mt-3">

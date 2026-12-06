@@ -36,6 +36,7 @@ function ItemSummary({ item, index, total }: { item: any; index: number; total: 
   const grandTotal = pb?.grandTotal ?? item?.approximatePrice ?? 0;
   const baseCakePrice = pb?.baseCakePrice ?? 0;
   const flavorUpcharge = pb?.flavorUpcharge ?? 0;
+  const designFee = pb?.designFee ?? 0;
   const flavorName = details?.flavor ?? "";
   const referenceImages: string[] = item?.referenceImages ?? [];
   const lineImages = customOrderLineImages(item);
@@ -172,6 +173,15 @@ function ItemSummary({ item, index, total }: { item: any; index: number; total: 
             </span>
             <span className="font-semibold text-primary/70 tabular-nums">
               +${flavorUpcharge.toFixed(2)}
+            </span>
+          </div>
+        )}
+
+        {designFee > 0 && (
+          <div className="flex justify-between items-center text-sm">
+            <span className="text-primary/60 font-medium">Design</span>
+            <span className="font-semibold text-primary/70 tabular-nums">
+              +${designFee.toFixed(2)}
             </span>
           </div>
         )}

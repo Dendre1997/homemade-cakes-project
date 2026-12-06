@@ -112,8 +112,14 @@ function ItemSpecEditor({
   const details: any = item.details || {};
   const referenceImages: string[] = item.referenceImages || [];
 
-  const calculateAutoDesignQuote = (agreedPrice: number) =>
-    Math.max(0, agreedPrice - (Number(item.approximatePrice) || 0));
+  // The estimate already includes the gallery design price; only its cake part is subtracted.
+  const calculateAutoDesignQuote = (agreedPrice: number) => {
+    const cakeEstimate = Math.max(
+      0,
+      (Number(item.approximatePrice) || 0) - (Number(item.priceBreakdown?.designFee) || 0)
+    );
+    return Math.max(0, agreedPrice - cakeEstimate);
+  };
 
   const handleAgreedPriceChange = (raw: string) => {
     if (raw === "") {

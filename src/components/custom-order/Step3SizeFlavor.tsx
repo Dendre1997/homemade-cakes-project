@@ -5,6 +5,7 @@ import { CustomOrderRequestData } from "@/lib/validation/customOrderSchema";
 import { calculateCustomOrderTotal } from "@/lib/pricing/customOrderPricing";
 import { Loader2 } from "lucide-react";
 import LoadingSpinner from "../ui/Spinner";
+import { useLineDesignPrice } from "./useLineDesignPrice";
 
 import DiameterSelector, { DiameterOption } from "@/components/ui/DiameterSelector";
 import ShapeSelector from "@/components/ui/ShapeSelector";
@@ -407,11 +408,18 @@ export default function Step3SizeFlavor({ onNext, onFlavorInfoClick, itemIndex }
     }, 0);
   }, [isStandard, standardTiersCount, tierFlavors, filteredFlavors]);
 
+  const referenceImages = watch(ip("referenceImages")) as string[] | undefined;
+  const designPrice = useLineDesignPrice({
+    categoryId: activeCategoryId ? String(activeCategoryId) : null,
+    referenceImages,
+    diameterId: isStandard ? standardDiameterId : null,
+  });
+
   // ── Price Sync: Forward Math Engine ────────────────────────────────────────────
-  // Called whenever size, flavor, or step-3-visible state changes.
+  // Called whenever size, flavor, design price, or step-3-visible state changes.
   // Addons (Step 4) are read via getValues() — non-reactive — so they are
   // included if the user navigates back to Step 3, without creating a circular dep.
-  // Step 4 has its OWN effect that re-runs the engine when addons change.
+  // Step 4 has its OWN effect that re-runs the engine when addons or designs change.
   useEffect(() => {
     if (!selectionReady || preserveSavedEstimate.current) return;
     if (isStandard) {
@@ -423,6 +431,7 @@ export default function Step3SizeFlavor({ onNext, onFlavorInfoClick, itemIndex }
       const result = calculateCustomOrderTotal({
         cakeSizePrice,
         flavorPrice: standardFlavorUpcharge,
+        designPrice,
         addons: existingAddons,
       });
 
@@ -436,6 +445,7 @@ export default function Step3SizeFlavor({ onNext, onFlavorInfoClick, itemIndex }
       const result = calculateCustomOrderTotal({
         cakeSizePrice,
         flavorPrice: 0,  // Discrete (cupcakes/sets) don't have per-flavor upcharges
+        designPrice,
         addons: existingAddons,
       });
 
@@ -450,6 +460,7 @@ export default function Step3SizeFlavor({ onNext, onFlavorInfoClick, itemIndex }
       const result = calculateCustomOrderTotal({
         cakeSizePrice,
         flavorPrice: 0,
+        designPrice,
         addons: existingAddons,
       });
 
@@ -457,7 +468,7 @@ export default function Step3SizeFlavor({ onNext, onFlavorInfoClick, itemIndex }
       setValue(ip("priceBreakdown"), result);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [approximatePrice, discretePrice, comboEstimate, isStandard, isDiscrete, isCombo, standardFlavorUpcharge, basePrice, itemIndex, selectionReady]);
+  }, [approximatePrice, discretePrice, comboEstimate, isStandard, isDiscrete, isCombo, standardFlavorUpcharge, designPrice, basePrice, itemIndex, selectionReady]);
 
 
   // --- COMPILATION LOGIC ---

@@ -28,15 +28,19 @@ import {
   type LookupMaps,
 } from "@/lib/db/lookupMaps";
 import { normalizeCustomOrder } from "@/lib/normalizeCustomOrder";
+import type { DesignPricedImage } from "@/lib/pricing/galleryDesignPrice";
+import { priceLinesFromDesigns } from "@/lib/gallery/lineDesignPrices";
+import { resolveCustomOrderItemCategoryId } from "@/lib/customOrderCategory";
 import type { CustomOrder, CustomOrderItem } from "@/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Matches the daily-brief projection — no reference images or priceBreakdown blobs. */
+/**
+ * Line reference URLs and priceBreakdown stay: they are small, and the URLs are needed to match
+ * gallery designs. Only their count reaches the prompt.
+ */
 const CUSTOM_ORDER_PROJECTION = {
-  "items.referenceImages": 0,
-  "items.priceBreakdown": 0,
   referenceImages: 0,
   referenceImageUrls: 0,
   adminSelectedImage: 0,
@@ -63,6 +67,7 @@ function shapeItemForPrompt(item: CustomOrderItem, maps: LookupMaps) {
       ? compact({
           baseCakePrice: item.priceBreakdown.baseCakePrice,
           flavorUpcharge: item.priceBreakdown.flavorUpcharge,
+          designFee: item.priceBreakdown.designFee,
           addonsCost: item.priceBreakdown.addonsCost,
           grandTotal: item.priceBreakdown.grandTotal,
         })
@@ -163,7 +168,7 @@ async function fetchPriceAnchors(
             .collection("categories")
             .find(
               { _id: { $in: categoryObjectIds } },
-              { projection: { name: 1, basePrice: 1 } }
+              { projection: { name: 1, basePrice: 1, categoryType: 1 } }
             )
             .toArray()
         : Promise.resolve([]),
@@ -187,7 +192,9 @@ async function fetchPriceAnchors(
               {
                 projection: {
                   title: 1,
+                  imageUrl: 1,
                   decorationPrice: 1,
+                  decorationPrices: 1,
                   categories: 1,
                 },
               }
@@ -226,6 +233,27 @@ async function fetchPriceAnchors(
     .filter(Boolean)
     .slice(0, 6);
 
+  const knownCategories = Object.entries(maps.categories).map(([_id, name]) => ({
+    _id,
+    name,
+  }));
+  const categoryTypes = new Map(
+    categories.map((doc) => [doc._id.toString(), doc.categoryType as string | undefined])
+  );
+  const lineDesignPrices = priceLinesFromDesigns(
+    galleryMatches as DesignPricedImage[],
+    order.items.map((item) => {
+      const categoryId = resolveCustomOrderItemCategoryId(item, knownCategories);
+      const categoryType = categoryId ? categoryTypes.get(categoryId) : undefined;
+      const sized = !categoryType || categoryType === "single";
+      return {
+        referenceImages: item.referenceImages,
+        categoryId,
+        diameterId: sized && item.details?.diameterId ? String(item.details.diameterId) : null,
+      };
+    })
+  );
+
   return compact({
     categories: categories.map((doc) =>
       compact({
@@ -246,7 +274,16 @@ async function fetchPriceAnchors(
       compact({
         title: doc.title,
         decorationPrice: doc.decorationPrice,
-        categories: doc.categories,
+        categories: (Array.isArray(doc.categories) ? doc.categories : [])
+          .map((id: unknown) => resolveName(maps.categories, String(id)))
+          .filter(Boolean),
+      })
+    ),
+    lineDesignPrices: lineDesignPrices.map((designPriceForSize, index) =>
+      compact({
+        itemId: order.items[index].id,
+        size: order.items[index].details?.size,
+        designPriceForSize,
       })
     ),
     historicalQuotes,
@@ -262,7 +299,8 @@ function buildQuoteSystemPrompt(): string {
     "RULES:",
     "- Every dollar amount MUST be grounded in the provided price anchors (catalog basePrice, diameter basePrice, gallery decorationPrice, historical agreedPrice, client priceBreakdown). Never invent a price with no anchor.",
     "- suggestedBasePrice covers the cake itself: size, flavor upcharge, and addons — mirroring priceBreakdown.baseCakePrice + flavorUpcharge + addonsCost when present.",
-    "- suggestedDesignQuote covers custom decoration / design labor. Use gallery decorationPrice and design complexity (designNotes, tiers, referenceImageCount) as anchors.",
+    "- suggestedBasePrice must NOT include priceBreakdown.designFee — that part belongs to the design quote.",
+    "- suggestedDesignQuote covers custom decoration / design labor. The primary anchor is lineDesignPrices[].designPriceForSize (the selected gallery design's price for that line's size; already the highest when several designs are selected). Fall back to gallery decorationPrice, then design complexity (designNotes, tiers, referenceImageCount).",
     "- Return exactly one `items[]` entry per input item, using the same itemId.",
     "- totalSuggested MUST equal the sum of (suggestedBasePrice + suggestedDesignQuote) across all items.",
     "- confidence: high when anchors align cleanly; medium when extrapolating; low when key anchors are missing.",

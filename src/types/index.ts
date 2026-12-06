@@ -644,6 +644,8 @@ export interface CustomOrderItemDetails {
 export interface CustomOrderPriceBreakdown {
   baseCakePrice: number;
   flavorUpcharge: number;
+  /** Gallery design price for this size; absent on requests made before design pricing. */
+  designFee?: number;
   addonsCost: number;
   grandTotal: number;
 }

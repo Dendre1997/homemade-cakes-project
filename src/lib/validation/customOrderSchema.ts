@@ -10,8 +10,9 @@ const cakeTierSelectionSchema = z.object({
 const priceBreakdownSchema = z.object({
   baseCakePrice: z.number(),   // Cake structure price after diameter multiplier
   flavorUpcharge: z.number(),  // Extra cost from premium flavor selection (0 if standard)
+  designFee: z.number().optional(), // Gallery design price for this size; absent on older requests
   addonsCost: z.number(),      // Sum of addon unit price × addon quantity for this cake
-  grandTotal: z.number(),      // baseCakePrice + flavorUpcharge + addonsCost
+  grandTotal: z.number(),      // baseCakePrice + flavorUpcharge + designFee + addonsCost
 });
 
 const addonSchema = z.object({

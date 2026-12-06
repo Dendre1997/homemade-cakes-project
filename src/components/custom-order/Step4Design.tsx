@@ -15,6 +15,7 @@ import { Addon, IGalleryImage, SelectedAddon, Collection, ProductCategory } from
 import { calculateCustomOrderTotal } from "@/lib/pricing/customOrderPricing";
 import { catalogAllowsQuantity } from "@/lib/addons/selectedAddonMath";
 import { findCategoryForCustomOrderItem } from "@/lib/customOrderCategory";
+import { fetchCategoryGallery, useLineDesignPrice } from "./useLineDesignPrice";
 
 export default function Step4Design({ itemIndex }: { itemIndex: number }) {
   const { control, watch, setValue, getValues, formState: { errors } } = useFormContext<CustomOrderRequestData>();
@@ -49,12 +50,20 @@ export default function Step4Design({ itemIndex }: { itemIndex: number }) {
   const carouselRef = useRef<HTMLDivElement>(null);
   const hasAutoScrolled = useRef(false);
 
-  // ── Addon Price Sync: Forward Math Engine ───────────────────────────────────────
-  // Whenever addons change in Step 4, we re-run the pricing engine.
-  // priceBreakdown.baseCakePrice and .flavorUpcharge come from Step 3 and are
-  // read via getValues() (NON-reactive) to avoid a circular dependency —
-  // we only want this effect to re-fire when ADDONS change, not when we write
-  // the new breakdown back to the form.
+  const diameterId = watch(ip("details.diameterId")) as string | undefined;
+  const isSizedCategory = !activeCategoryType || activeCategoryType === "single";
+  const designPrice = useLineDesignPrice({
+    categoryId: activeCategoryId,
+    referenceImages,
+    diameterId: isSizedCategory ? diameterId : null,
+  });
+
+  // ── Addon & Design Price Sync: Forward Math Engine ──────────────────────────────
+  // Whenever addons or the selected designs' price change in Step 4, we re-run the
+  // pricing engine. priceBreakdown.baseCakePrice and .flavorUpcharge come from
+  // Step 3 and are read via getValues() (NON-reactive) to avoid a circular
+  // dependency — we don't want this effect to re-fire when we write the new
+  // breakdown back to the form.
   useEffect(() => {
     const pb = getValues(ip("priceBreakdown")) as
       | { baseCakePrice: number; flavorUpcharge: number }
@@ -64,13 +73,14 @@ export default function Step4Design({ itemIndex }: { itemIndex: number }) {
     const result = calculateCustomOrderTotal({
       cakeSizePrice: pb.baseCakePrice,
       flavorPrice: pb.flavorUpcharge,
+      designPrice,
       addons: selectedAddons,
     });
 
     setValue(ip("approximatePrice"), result.grandTotal > 0 ? result.grandTotal : undefined);
     setValue(ip("priceBreakdown"), result);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedAddons]); // Only addons as dep — getValues/setValue are stable refs
+  }, [selectedAddons, designPrice]); // getValues/setValue are stable refs
 
   // Fetch Pipeline: Categories -> Gallery Images
   useEffect(() => {
@@ -101,19 +111,13 @@ export default function Step4Design({ itemIndex }: { itemIndex: number }) {
         if (resolvedCategoryId) {
           setActiveCategoryId(String(resolvedCategoryId));
           setActiveCategoryType(activeCategoryObj?.categoryType);
-          const [galleryRes] = await Promise.all([
-            fetch(`/api/gallery?categoryId=${resolvedCategoryId}`)
-          ]);
-          
-          if (galleryRes.ok) {
-            const galleryImages: IGalleryImage[] = await galleryRes.json();
-            setGalleryData(galleryImages);
-            const images = galleryImages
-              .map((img: any) => img.imageUrl)
-              .filter(Boolean) as string[];
-            const uniqueImages = Array.from(new Set(images)) as string[];
-            setCatalogImages(uniqueImages);
-          }
+          const galleryImages = await fetchCategoryGallery(String(resolvedCategoryId));
+          setGalleryData(galleryImages);
+          const images = galleryImages
+            .map((img: any) => img.imageUrl)
+            .filter(Boolean) as string[];
+          const uniqueImages = Array.from(new Set(images)) as string[];
+          setCatalogImages(uniqueImages);
         } else {
           setActiveCategoryId(undefined);
           setActiveCategoryType(undefined);
@@ -395,6 +399,14 @@ export default function Step4Design({ itemIndex }: { itemIndex: number }) {
               <p className="text-xs text-primary/60 mt-1">
                 {catalogSelectedImagesCount} catalog image(s) selected. You can
                 upload up to {maxImages - currentTotal} of your own.
+              </p>
+            )}
+            {designPrice > 0 && (
+              <p className="text-sm font-semibold text-primary/80 mt-1 tabular-nums">
+                Design: +${designPrice.toFixed(2)}
+                {catalogSelectedImagesCount > 1 && (
+                  <span className="text-xs font-normal text-primary/60"> · highest of your selected designs</span>
+                )}
               </p>
             )}
           </div>
