@@ -8,10 +8,16 @@ import { Label } from "@/components/ui/Label";
 import { Button } from "@/components/ui/Button";
 import { useAlert } from "@/contexts/AlertContext";
 import { cn } from "@/lib/utils";
-import { ChevronDown, CreditCard, Loader2, MessageCircle, Store, Truck } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Candy, ChevronDown, CreditCard, Loader2, MessageCircle, Store, Truck } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
 import { useForm, Controller, type FieldErrors } from "react-hook-form";
-import { catalogFieldClass } from "@/components/admin/catalog/CatalogFormChrome";
+import {
+  catalogFieldClass,
+  catalogImageActionClass,
+  catalogUploadButtonClass,
+} from "@/components/admin/catalog/CatalogFormChrome";
+import { ImageUploadPreview } from "@/components/admin/ImageUploadPreview";
+import { appendCloudinaryUploadPreset, cloudinaryUploadUrl } from "@/lib/cloudinaryClient";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 
@@ -151,6 +157,7 @@ const settingsSchema = z.object({
     .optional()
     .or(z.literal(""))
     .nullable(),
+  candyBarImageUrl: z.string().optional(),
 });
 
 type SettingsFormValues = z.infer<typeof settingsSchema>;
@@ -168,6 +175,7 @@ function buildSettingsPayload(data: SettingsFormValues) {
       data.eTransferEmail === "" || data.eTransferEmail === undefined
         ? null
         : data.eTransferEmail,
+    candyBarImageUrl: data.candyBarImageUrl ?? "",
   };
 }
 
@@ -201,10 +209,11 @@ export default function SettingsForm({ initialSettings }: SettingsFormProps) {
         botGreetingMessage: initialSettings.support?.botGreetingMessage ?? "",
       },
       eTransferEmail: initialSettings.eTransferEmail ?? "",
+      candyBarImageUrl: initialSettings.candyBarImageUrl ?? "",
     },
   });
 
-  const { control, watch, handleSubmit, setFocus, formState: { isSubmitting, isDirty, errors } } = form;
+  const { control, watch, handleSubmit, setFocus, setValue, formState: { isSubmitting, isDirty, errors } } = form;
 
   const isAcceptingOrders = watch("store.isAcceptingOrders");
   const isDeliveryEnabled = watch("checkout.isDeliveryEnabled");
@@ -212,12 +221,65 @@ export default function SettingsForm({ initialSettings }: SettingsFormProps) {
   const isPickupEnabled = watch("checkout.isPickupEnabled");
   const isLiveChatEnabled = watch("support.isLiveChatEnabled");
   const eTransferEmail = watch("eTransferEmail");
+  const candyBarImageUrl = watch("candyBarImageUrl") ?? "";
   const [openSections, setOpenSections] = useState({
     bakery: true,
     logistics: false,
+    storefront: false,
     support: false,
     payment: false,
   });
+  const candyBarFileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingCandyBar, setIsUploadingCandyBar] = useState(false);
+  const [candyBarUploadError, setCandyBarUploadError] = useState<string | null>(null);
+  // Uploaded in this session but not saved yet; deleted if replaced or removed before saving.
+  const [unsavedCandyBarImageUrl, setUnsavedCandyBarImageUrl] = useState<string | null>(null);
+
+  const deleteUnsavedCandyBarImage = () => {
+    if (!unsavedCandyBarImageUrl) return;
+    void fetch("/api/admin/cloudinary-delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls: [unsavedCandyBarImageUrl] }),
+    });
+    setUnsavedCandyBarImageUrl(null);
+  };
+
+  const handleCandyBarImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingCandyBar(true);
+    setCandyBarUploadError(null);
+    deleteUnsavedCandyBarImage();
+
+    const uploadData = new FormData();
+    uploadData.append("file", file);
+    appendCloudinaryUploadPreset(uploadData);
+
+    try {
+      const response = await fetch(cloudinaryUploadUrl("image"), {
+        method: "POST",
+        body: uploadData,
+      });
+      if (!response.ok) throw new Error("Image upload failed.");
+      const result = await response.json();
+
+      setUnsavedCandyBarImageUrl(result.secure_url);
+      setValue("candyBarImageUrl", result.secure_url, { shouldDirty: true });
+    } catch (err) {
+      setCandyBarUploadError(err instanceof Error ? err.message : "Upload failed.");
+    } finally {
+      setIsUploadingCandyBar(false);
+      if (candyBarFileInputRef.current) candyBarFileInputRef.current.value = "";
+    }
+  };
+
+  const handleCandyBarImageRemove = () => {
+    deleteUnsavedCandyBarImage();
+    setValue("candyBarImageUrl", "", { shouldDirty: true });
+    if (candyBarFileInputRef.current) candyBarFileInputRef.current.value = "";
+  };
 
   const toggleSection = (key: keyof typeof openSections) => {
     setOpenSections((current) => ({ ...current, [key]: !current[key] }));
@@ -246,6 +308,7 @@ export default function SettingsForm({ initialSettings }: SettingsFormProps) {
 
       if (!res.ok) throw new Error("Failed to save settings");
       
+      setUnsavedCandyBarImageUrl(null);
       form.reset(data);
       showAlert("Settings updated successfully", "success");
     } catch (e) {
@@ -479,6 +542,63 @@ export default function SettingsForm({ initialSettings }: SettingsFormProps) {
               </div>
             </div>
           </div>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection
+        id="storefront-custom-order"
+        title="Storefront & Custom Order"
+        subtitle="Images shown in the custom order wizard."
+        icon={<Candy className="h-4 w-4 shrink-0" aria-hidden />}
+        open={openSections.storefront}
+        onToggle={() => toggleSection("storefront")}
+        pills={
+          <SummaryPill>
+            {candyBarImageUrl ? "Candy bar: custom image" : "Candy bar: set collage"}
+          </SummaryPill>
+        }
+      >
+        <div className="space-y-2">
+          <Label htmlFor="candy-bar-image" className="text-base font-semibold">
+            Candy Bar Group Image
+          </Label>
+          <p className="text-sm text-muted-foreground">
+            Shown on the Candy bar card when customers pick a category. Without an image, a collage of your set categories is used.
+          </p>
+          <ImageUploadPreview
+            imagePreview={candyBarImageUrl || null}
+            isUploading={isUploadingCandyBar}
+            onRemove={handleCandyBarImageRemove}
+            containerClassName="h-40 w-40 rounded-2xl border-primary/15"
+            actionClassName={catalogImageActionClass}
+          />
+          <Input
+            id="candy-bar-image"
+            type="file"
+            accept="image/*"
+            onChange={handleCandyBarImageUpload}
+            className="hidden"
+            ref={candyBarFileInputRef}
+            disabled={isUploadingCandyBar}
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => candyBarFileInputRef.current?.click()}
+            className={catalogUploadButtonClass}
+            disabled={isUploadingCandyBar}
+          >
+            {isUploadingCandyBar
+              ? "Uploading…"
+              : candyBarImageUrl
+                ? "Change Image"
+                : "Upload Image"}
+          </Button>
+          {candyBarUploadError ? (
+            <p role="alert" className="text-sm text-error">
+              {candyBarUploadError}
+            </p>
+          ) : null}
         </div>
       </SettingsSection>
 

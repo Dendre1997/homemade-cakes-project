@@ -137,6 +137,9 @@ export interface AppSettings {
 
   /** Email address displayed to customers for e-transfer payments */
   eTransferEmail?: string | null;
+
+  /** Avatar for the virtual Candy bar group on /custom-order; empty falls back to the set collage. */
+  candyBarImageUrl?: string;
 }
 
 export interface Product {

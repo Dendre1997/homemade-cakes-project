@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     botGreetingMessage: "Hi! I’m your bakery assistant. How can I help you today?",
   },
   eTransferEmail: "",
+  candyBarImageUrl: "",
 };
 
 export async function getAppSettings(): Promise<AppSettings> {

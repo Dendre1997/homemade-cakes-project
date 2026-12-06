@@ -4,6 +4,8 @@ import clientPromise from "@/lib/db";
 import { AppSettings } from "@/types";
 import { revalidatePath } from "next/cache";
 import { getAppSettings } from "@/lib/api/settings";
+import { getPublicIdFromUrl } from "@/lib/cloudinaryUtils";
+import cloudinary from "@/lib/cloudinary";
 
 /**
  * Flattens a nested object into MongoDB dot-notation keys for partial $set updates.
@@ -69,6 +71,11 @@ export async function PUT(req: NextRequest) {
     const filter = { _id: "global_settings" };
 
     const { _id, ...updateData } = body as Record<string, unknown>;
+    const hasCandyBarImage = "candyBarImageUrl" in updateData;
+    if (hasCandyBarImage) {
+      const raw = updateData.candyBarImageUrl;
+      updateData.candyBarImageUrl = typeof raw === "string" ? raw.trim() : "";
+    }
     const flattenedUpdate = flattenForMongoSet(updateData);
 
     if (Object.keys(flattenedUpdate).length === 0) {
@@ -78,11 +85,28 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const result = await db.collection<AppSettings>("app_settings").findOneAndUpdate(
+    const collection = db.collection<AppSettings>("app_settings");
+    const previous = hasCandyBarImage
+      ? await collection.findOne(filter, { projection: { candyBarImageUrl: 1 } })
+      : null;
+
+    const result = await collection.findOneAndUpdate(
       filter,
       { $set: flattenedUpdate },
       { upsert: true, returnDocument: "after" }
     );
+
+    const oldCandyBarImageUrl = previous?.candyBarImageUrl;
+    if (hasCandyBarImage && oldCandyBarImageUrl && oldCandyBarImageUrl !== updateData.candyBarImageUrl) {
+      const oldPublicId = getPublicIdFromUrl(oldCandyBarImageUrl);
+      const newPublicId = getPublicIdFromUrl(String(updateData.candyBarImageUrl));
+      // A crop only changes the URL transform, so the same asset must survive.
+      if (oldPublicId && oldPublicId !== newPublicId) {
+        cloudinary.uploader
+          .destroy(oldPublicId, { invalidate: true })
+          .catch((err: unknown) => console.error("Failed to delete old Candy bar image:", err));
+      }
+    }
 
     revalidatePath("/checkout");
 

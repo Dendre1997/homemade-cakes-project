@@ -3,9 +3,10 @@
  *
  * SAFE TO CALL FROM ANY CLIENT — no authentication required.
  *
- * Returns ONLY the data needed to render the date picker calendar:
+ * Returns ONLY the data the /custom-order wizard needs:
  *   - isDeliveryEnabled    (to show/hide the Delivery option)
  *   - disabledMessage      (to explain why delivery is off)
+ *   - candyBarImageUrl     (Candy bar group avatar; empty means use the set collage)
  *
  * Intentionally omits all sensitive admin fields (pickup address,
  * delivery fees, internal notes, support config, etc.).
@@ -28,6 +29,9 @@ export async function GET() {
         disabledMessage: settings.checkout.disabledMessage ?? "",
         pickupAddress: settings.checkout.pickupAddress ?? "",
       },
+      customOrder: {
+        candyBarImageUrl: settings.candyBarImageUrl ?? "",
+      },
     };
 
     return NextResponse.json(publicPayload);
@@ -39,6 +43,7 @@ export async function GET() {
         isDeliveryEnabled: false,
         disabledMessage: "",
       },
+      customOrder: { candyBarImageUrl: "" },
     });
   }
 }

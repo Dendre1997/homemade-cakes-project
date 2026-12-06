@@ -65,8 +65,18 @@ function CollageTile({ url, sizes = "128px" }: { url: string; sizes?: string }) 
   );
 }
 
-/** 1–4 set images only; no empty cells. Zero URLs → single placeholder. */
-function CandyBarCollageAvatar({ imageUrls }: { imageUrls: string[] }) {
+/** The owner's Candy bar image when set; otherwise 1–4 set images, no empty cells. Zero URLs → single placeholder. */
+function CandyBarCollageAvatar({
+  imageUrls,
+  customImageUrl,
+}: {
+  imageUrls: string[];
+  customImageUrl?: string;
+}) {
+  if (customImageUrl) {
+    return <CategoryAvatar imageUrl={customImageUrl} alt={CANDY_BAR_GROUP_LABEL} />;
+  }
+
   const urls = imageUrls.slice(0, 4);
   const n = urls.length;
 
@@ -144,6 +154,7 @@ export default function Step2Category({
     (errors.items?.[itemIndex] as any)?.categoryId ||
     (errors.items?.[itemIndex] as any)?.category;
   const [categories, setCategories] = useState<CategoryDoc[]>([]);
+  const [candyBarImageUrl, setCandyBarImageUrl] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [view, setView] = useState<"root" | "candy-bar">("root");
   const openedSavedSet = useRef(false);
@@ -151,10 +162,18 @@ export default function Step2Category({
   useEffect(() => {
     async function fetchCategories() {
       try {
-        const res = await fetch("/api/categories");
+        const [res, settingsRes] = await Promise.all([
+          fetch("/api/categories"),
+          fetch("/api/shop/availability-settings").catch(() => null),
+        ]);
         if (res.ok) {
           const data = await res.json();
           setCategories(data);
+        }
+        if (settingsRes?.ok) {
+          const settings = await settingsRes.json().catch(() => null);
+          const url = settings?.customOrder?.candyBarImageUrl;
+          if (typeof url === "string") setCandyBarImageUrl(url.trim());
         }
       } catch (e) {
         console.error("Failed to load categories", e);
@@ -260,7 +279,10 @@ export default function Step2Category({
                   onClick={() => setView("candy-bar")}
                   className={categoryCardClass(candyBarHighlighted)}
                 >
-                  <CandyBarCollageAvatar imageUrls={collageUrls} />
+                  <CandyBarCollageAvatar
+                    imageUrls={collageUrls}
+                    customImageUrl={candyBarImageUrl}
+                  />
                   <div>
                     <h3 className="text-lg font-bold font-heading text-primary leading-tight">
                       {CANDY_BAR_GROUP_LABEL}
