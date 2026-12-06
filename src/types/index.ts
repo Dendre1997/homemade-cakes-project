@@ -765,6 +765,12 @@ export interface IChat {
   updatedAt: Date;
 }
 
+export interface GalleryDecorationPrice {
+  /** Stored as ObjectId; arrives as a string over JSON. */
+  diameterId: string | ObjectId;
+  price: number;
+}
+
 export interface IGalleryImage {
   _id: string | ObjectId;
   imageUrl: string;
@@ -773,6 +779,8 @@ export interface IGalleryImage {
   categories: string[];      // e.g., ['cake', 'wedding', 'vintage']
   collectionIds?: string[];  // For filtering by collection
   decorationPrice?: number;  // Optional add-on price for this design
+  /** Design price for specific cake sizes; a size not listed uses `decorationPrice`. */
+  decorationPrices?: GalleryDecorationPrice[];
   isActive: boolean;         // Allows hiding without deleting
   createdAt: Date | string;
   updatedAt: Date | string;

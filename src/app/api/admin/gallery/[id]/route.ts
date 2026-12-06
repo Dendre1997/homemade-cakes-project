@@ -1,44 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { adminAuth } from "@/lib/firebase/adminApp";
-import clientPromise, { getGalleryCollection } from "@/lib/db";
-import { User } from "@/types";
+import { verifyAdminAPI } from "@/lib/auth/adminOnly";
+import { getGalleryCollection } from "@/lib/db";
 import { ObjectId } from "mongodb";
 import cloudinary from "@/lib/cloudinary";
 import { getPublicIdFromUrl } from "@/lib/cloudinaryUtils";
-
-/**
- * Checks if the request is from an authenticated admin.
- */
-async function isAdmin() {
-  const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get("admin_session")?.value;
-
-  if (!sessionCookie) return false;
-
-  try {
-    const decodedToken = await adminAuth.verifySessionCookie(sessionCookie, true);
-    
-    const client = await clientPromise;
-    const db = client.db(process.env.MONGODB_DB_NAME);
-    const user = await db.collection<User>("users").findOne({ firebaseUid: decodedToken.uid });
-    
-    return user?.role === "admin";
-  } catch (error) {
-    console.error("Auth verification failed:", error);
-    return false;
-  }
-}
+import { parseDecorationPrices } from "@/lib/gallery/decorationPrices";
+import { toStoredDecorationPrices } from "@/lib/gallery/storeDecorationPrices";
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  try {
-    if (!(await isAdmin())) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  const auth = await verifyAdminAPI();
+  if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
+  try {
     const { id } = await params;
     const body = await request.json();
     
@@ -56,6 +32,13 @@ export async function PATCH(
     if (body.categories !== undefined) updateData.categories = body.categories;
     if (body.collectionIds !== undefined) updateData.collectionIds = body.collectionIds;
     if (body.decorationPrice !== undefined) updateData.decorationPrice = Number(body.decorationPrice);
+    if (body.decorationPrices !== undefined) {
+      const parsedPrices = parseDecorationPrices(body.decorationPrices);
+      if (!parsedPrices.ok) {
+        return NextResponse.json({ error: parsedPrices.error }, { status: 400 });
+      }
+      updateData.decorationPrices = await toStoredDecorationPrices(parsedPrices.value);
+    }
     if (body.isActive !== undefined) updateData.isActive = !!body.isActive;
     if (body.defaultAddons !== undefined) {
       updateData.defaultAddons = body.defaultAddons.map((da: any) => ({
@@ -84,11 +67,10 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  try {
-    if (!(await isAdmin())) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  const auth = await verifyAdminAPI();
+  if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
+  try {
     const { id } = await params;
 
     if (!ObjectId.isValid(id)) {

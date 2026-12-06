@@ -22,7 +22,8 @@ import { ChipCheckbox } from "@/components/ui/ChipCheckbox";
 import { AddonSelector } from "@/components/shared/AddonSelector";
 import { useAlert } from "@/contexts/AlertContext";
 import { useConfirmation } from "@/contexts/ConfirmationContext";
-import { IGalleryImage, ProductCategory, Collection } from "@/types";
+import { IGalleryImage, ProductCategory, Collection, Diameter, GalleryDecorationPrice } from "@/types";
+import { catalogFieldClass } from "@/components/admin/catalog/CatalogFormChrome";
 import { cn } from "@/lib/utils";
 import LoadingSpinner from "@/components/ui/Spinner";
 import { AiProductGenerator } from "@/components/admin/AiProductGenerator";
@@ -39,6 +40,8 @@ export default function GalleryAdminPage() {
   const [images, setImages] = useState<IGalleryImage[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
+  const [diameters, setDiameters] = useState<Diameter[]>([]);
+  const [diametersFailed, setDiametersFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   
   // Refs
@@ -101,10 +104,11 @@ export default function GalleryAdminPage() {
   const fetchData = useCallback(async () => {
     try {
       setIsLoading(true);
-      const [galleryRes, categoriesRes, collectionsRes] = await Promise.all([
+      const [galleryRes, categoriesRes, collectionsRes, diametersRes] = await Promise.all([
         fetch("/api/admin/gallery"),
         fetch("/api/categories"),
-        fetch("/api/collections/all")
+        fetch("/api/collections/all"),
+        fetch("/api/admin/diameters"),
       ]);
 
       if (!galleryRes.ok || !categoriesRes.ok || !collectionsRes.ok) throw new Error("Failed to fetch data");
@@ -112,6 +116,19 @@ export default function GalleryAdminPage() {
       setImages(await galleryRes.json());
       setCategories(await categoriesRes.json());
       setCollections(await collectionsRes.json());
+      const diameterData = diametersRes.ok ? await diametersRes.json() : null;
+      if (Array.isArray(diameterData)) {
+        setDiametersFailed(false);
+        setDiameters(
+          diameterData.map((d: Diameter) => ({
+            ...d,
+            _id: String(d._id),
+            categoryIds: Array.isArray(d.categoryIds) ? d.categoryIds.map(String) : [],
+          }))
+        );
+      } else {
+        setDiametersFailed(true);
+      }
     } catch (error) {
       console.error(error);
       showAlert("Failed to load gallery data", "error");
@@ -127,10 +144,41 @@ export default function GalleryAdminPage() {
   const hasUnsavedChanges = useMemo(() => {
     if (!editingItem) return false;
     const original = currentIndex === null ? emptyTemplate : images[currentIndex];
-    
+    // Size prices compare as a set: no list and an empty list are the same, and row order does not matter.
+    const comparable = (item: Partial<IGalleryImage> | undefined) => ({
+      ...item,
+      decorationPrices: (item?.decorationPrices ?? [])
+        .map((p) => ({ diameterId: String(p.diameterId), price: p.price }))
+        .sort((a, b) => a.diameterId.localeCompare(b.diameterId)),
+    });
+
     // Simple deep compare for our specific structure
-    return JSON.stringify(editingItem) !== JSON.stringify(original);
+    return JSON.stringify(comparable(editingItem)) !== JSON.stringify(comparable(original));
   }, [editingItem, currentIndex, images]);
+
+  const sizeOptions = useMemo(() => {
+    const imageCategories = new Set((editingItem?.categories ?? []).map(String));
+    if (imageCategories.size === 0) return [];
+    return diameters
+      .filter((d) => d.categoryIds?.some((id) => imageCategories.has(id)))
+      .sort((a, b) => (a.sizeValue || 0) - (b.sizeValue || 0));
+  }, [diameters, editingItem?.categories]);
+
+  const sizePriceFor = (diameterId: string) =>
+    editingItem?.decorationPrices?.find((p) => String(p.diameterId) === diameterId)?.price;
+
+  const handleSizePriceChange = (diameterId: string, raw: string) => {
+    setEditingItem((prev) => {
+      if (!prev) return prev;
+      const others: GalleryDecorationPrice[] = (prev.decorationPrices ?? []).filter(
+        (p) => String(p.diameterId) !== diameterId
+      );
+      if (raw === "") return { ...prev, decorationPrices: others };
+      const amount = parseFloat(raw);
+      if (Number.isNaN(amount) || amount < 0) return prev;
+      return { ...prev, decorationPrices: [...others, { diameterId, price: amount }] };
+    });
+  };
 
   const handleOpenModal = (index: number | null) => {
     setCurrentIndex(index);
@@ -223,10 +271,18 @@ export default function GalleryAdminPage() {
       const url = isNew ? "/api/admin/gallery" : `/api/admin/gallery/${editingItem._id}`;
       const method = isNew ? "POST" : "PATCH";
 
+      // Prices for sizes hidden by the current categories are kept, so unticking a category or
+      // unlinking a size elsewhere never silently deletes a price.
+      const decorationPrices = (editingItem.decorationPrices ?? []).map((p) => ({
+        diameterId: String(p.diameterId),
+        price: p.price,
+      }));
+
       // Fix price: ensure it's a number or 0 if empty/NaN
       const savePayload = {
         ...editingItem,
-        decorationPrice: isNaN(Number(editingItem.decorationPrice)) ? 0 : Number(editingItem.decorationPrice)
+        decorationPrice: isNaN(Number(editingItem.decorationPrice)) ? 0 : Number(editingItem.decorationPrice),
+        decorationPrices,
       };
 
       const res = await fetch(url, {
@@ -453,7 +509,7 @@ export default function GalleryAdminPage() {
                     value={editingItem?.decorationPrice || ""}
                     onChange={(e) => setEditingItem(prev => ({ ...prev!, decorationPrice: parseFloat(e.target.value) }))}
                   />
-                  <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">Base for estimating custom work</p>
+                  <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">Default for sizes without their own price</p>
                 </div>
 
                 <div className="pt-2">
@@ -476,6 +532,62 @@ export default function GalleryAdminPage() {
                         </ChipCheckbox>
                       ))}
                    </div>
+                </div>
+
+                <div className="space-y-3 border-t pt-4">
+                  <div>
+                    <Label className="block">Decoration Price by Size ($)</Label>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Leave a size empty to use the decoration price above.
+                    </p>
+                  </div>
+                  {sizeOptions.length === 0 ? (
+                    <p
+                      role={diametersFailed ? "alert" : undefined}
+                      className="rounded-xl border border-primary/10 bg-background/40 p-3 text-sm text-primary/60"
+                    >
+                      {diametersFailed
+                        ? "Sizes could not be loaded. Reload the page to price this design by size."
+                        : (editingItem?.categories?.length ?? 0) === 0
+                          ? "Choose a category to price this design by size."
+                          : "No sizes are linked to these categories."}
+                    </p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {sizeOptions.map((diameter) => {
+                        const inputId = `size-price-${diameter._id}`;
+                        const price = sizePriceFor(diameter._id);
+                        return (
+                          <li
+                            key={diameter._id}
+                            className="flex min-w-0 items-center gap-3 rounded-xl border border-primary/10 bg-background/40 px-3 py-2"
+                          >
+                            <Label htmlFor={inputId} className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-semibold text-primary">
+                                {diameter.name}
+                              </span>
+                              {diameter.servings?.trim() ? (
+                                <span className="block truncate text-xs font-normal text-primary/55">
+                                  {diameter.servings}
+                                </span>
+                              ) : null}
+                            </Label>
+                            <Input
+                              id={inputId}
+                              type="number"
+                              inputMode="decimal"
+                              min={0}
+                              step="0.01"
+                              placeholder="Default"
+                              value={price ?? ""}
+                              onChange={(e) => handleSizePriceChange(diameter._id, e.target.value)}
+                              className={cn(catalogFieldClass, "w-28 shrink-0 text-right tabular-nums")}
+                            />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </div>
 
                 <div className="pt-2 border-t mt-4">
